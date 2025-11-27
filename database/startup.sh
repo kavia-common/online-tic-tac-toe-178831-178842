@@ -1,13 +1,14 @@
 #!/bin/bash
 
-DB_NAME="myapp"
-DB_USER="appuser"
-DB_PASSWORD="dbuser123"
-DB_PORT="5000"
+# Allow overriding via environment; default port to 5001
+DB_NAME="${DB_NAME:-myapp}"
+DB_USER="${DB_USER:-appuser}"
+DB_PASSWORD="${DB_PASSWORD:-dbuser123}"
+DB_PORT="${DB_PORT:-5001}"
 
-echo "Starting MySQL setup..."
+echo "Starting MySQL setup on port ${DB_PORT}..."
 
-# Check if MySQL is already running on the specified port
+# Check if MySQL is already running on the specified port via socket
 if sudo mysqladmin ping --socket=/var/run/mysqld/mysqld.sock --silent 2>/dev/null; then
     echo "MySQL is already running!"
     
@@ -19,7 +20,7 @@ if sudo mysqladmin ping --socket=/var/run/mysqld/mysqld.sock --silent 2>/dev/nul
     echo ""
     echo "Database: ${DB_NAME}"
     echo "Root user: root (password: ${DB_PASSWORD})"
-    echo "App user: appuser (password: ${DB_PASSWORD})"
+    echo "App user: ${DB_USER} (password: ${DB_PASSWORD})"
     echo "Port: ${DB_PORT}"
     echo ""
     
@@ -72,7 +73,7 @@ if [ ! -d "/var/lib/mysql/mysql" ]; then
 fi
 
 # Start MySQL server in background using sudo
-echo "Starting MySQL server..."
+echo "Starting MySQL server on port ${DB_PORT}..."
 sudo mysqld --user=mysql --datadir=/var/lib/mysql --socket=/var/run/mysqld/mysqld.sock --pid-file=/var/run/mysqld/mysqld.pid --port=${DB_PORT} &
 
 # Wait for MySQL to be ready
@@ -99,14 +100,30 @@ ALTER USER 'root'@'localhost' IDENTIFIED WITH mysql_native_password BY '${DB_PAS
 CREATE DATABASE IF NOT EXISTS ${DB_NAME};
 
 -- Create a new user for remote connections
-CREATE USER IF NOT EXISTS 'appuser'@'%' IDENTIFIED BY '${DB_PASSWORD}';
-GRANT ALL PRIVILEGES ON ${DB_NAME}.* TO 'appuser'@'%';
+CREATE USER IF NOT EXISTS '${DB_USER}'@'%' IDENTIFIED BY '${DB_PASSWORD}';
+GRANT ALL PRIVILEGES ON ${DB_NAME}.* TO '${DB_USER}'@'%';
 
 -- Grant privileges to root
 GRANT ALL PRIVILEGES ON ${DB_NAME}.* TO 'root'@'localhost';
 
 FLUSH PRIVILEGES;
 EOF
+
+# Apply schema if SQL files exist
+if [ -f "sql/001_init.sql" ]; then
+  echo "Applying initial schema (sql/001_init.sql)..."
+  mysql -h 127.0.0.1 -P ${DB_PORT} -u root -p${DB_PASSWORD} < sql/001_init.sql || true
+fi
+
+if [ -f "sql/002_indexes.sql" ]; then
+  echo "Applying indexes (sql/002_indexes.sql)..."
+  mysql -h 127.0.0.1 -P ${DB_PORT} -u root -p${DB_PASSWORD} < sql/002_indexes.sql || true
+fi
+
+if [ -f "sql/seed.sql" ]; then
+  echo "Applying seed data (sql/seed.sql)..."
+  mysql -h 127.0.0.1 -P ${DB_PORT} -u root -p${DB_PASSWORD} < sql/seed.sql || true
+fi
 
 # Save connection command to a file
 echo "mysql -u ${DB_USER} -p${DB_PASSWORD} -h localhost -P ${DB_PORT} ${DB_NAME}" > db_connection.txt
@@ -124,7 +141,7 @@ EOF
 echo "MySQL setup complete!"
 echo "Database: ${DB_NAME}"
 echo "Root user: root (password: ${DB_PASSWORD})"
-echo "App user: appuser (password: ${DB_PASSWORD})"
+echo "App user: ${DB_USER} (password: ${DB_PASSWORD})"
 echo "Port: ${DB_PORT}"
 echo ""
 
